@@ -7,12 +7,7 @@ use soroban_sdk::{contracttype, Address, Symbol};
 
 /// Strategy type classification
 #[contracttype]
-#[derive(Clone, Debug, PartialEq)]
-use serde::{Deserialize, Serialize};
-use soroban_sdk::{Address, Symbol};
-
-/// Strategy type classification
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StrategyType {
     /// AMM liquidity provision
     LiquidityPool,
@@ -35,11 +30,27 @@ pub struct VaultStrategy {
     /// Strategy classification
     pub strategy_type: StrategyType,
     /// Estimated annual percentage yield (basis points)
-    pub estimated_apy: u32,
+    pub estimated_apy_bps: u32,
     /// Amount currently allocated to this strategy
     pub allocated_amount: u64,
     /// Whether this strategy is currently active
     pub active: bool,
+}
+
+/// Share of the vault allocated to one strategy.
+///
+/// Weights are expressed in basis points and must add up to `10_000` across
+/// all entries. `target_amount` is derived from the weights and the vault's
+/// total assets, so the allocations always sum to the vault balance.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct StrategyAllocation {
+    /// Index of the strategy in the vault's strategy list
+    pub strategy_index: u32,
+    /// Share of the vault allocated to this strategy, in basis points
+    pub weight_bps: u32,
+    /// Asset amount currently targeted for this strategy
+    pub target_amount: u64,
 }
 
 /// Kind of request held in the deposit/withdrawal queue
@@ -290,6 +301,10 @@ pub enum VaultEvent {
     EmergencyWithdrawn(Address, u64, u64, u64, u32),
     /// Compounded: keeper, gross rewards, keeper reward, net compounded
     Compounded(Address, u64, u64, u64),
+    /// Allocations updated: number of strategies, total weight in bps
+    AllocationsUpdated(u32, u32),
+    /// Rebalanced: from strategy, to strategy, assets moved
+    Rebalanced(u32, u32, u64),
     /// Pause state changed
     PauseChanged(bool),
 }
