@@ -1,10 +1,72 @@
 //! Liquidity pool related type definitions
 
 use serde::{Deserialize, Serialize};
-use soroban_sdk::Address;
+use soroban_sdk::{contracttype, Address};
+
+/// Scale applied to cumulative fee growth so integer division keeps precision.
+pub const FEE_GROWTH_SCALE: u128 = 1u128 << 64;
+
+/// Cumulative fees earned per unit of liquidity, scaled by
+/// [`FEE_GROWTH_SCALE`].
+///
+/// The pool keeps one instance of this type as the global accumulator and one
+/// per LP position as the position's last-settled baseline. A position's
+/// unclaimed fees are `liquidity * (global - baseline) / FEE_GROWTH_SCALE`.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FeeGrowth {
+    /// Fees accrued in token A, per unit of liquidity
+    pub token_a: u128,
+    /// Fees accrued in token B, per unit of liquidity
+    pub token_b: u128,
+}
+
+impl FeeGrowth {
+    /// A zeroed accumulator, used before the first fee accrues.
+    pub const fn zero() -> Self {
+        Self {
+            token_a: 0,
+            token_b: 0,
+        }
+    }
+
+    /// Fees earned by `liquidity` units since the `baseline` was recorded.
+    ///
+    /// Rounds each side up by less than one unit so a position never loses the
+    /// last fraction of a unit to integer division.
+    pub fn delta_since(&self, baseline: &FeeGrowth, liquidity: u64) -> (u64, u64) {
+        let a = self.token_a.saturating_sub(baseline.token_a);
+        let b = self.token_b.saturating_sub(baseline.token_b);
+        (
+            Self::div_ceil((liquidity as u128).saturating_mul(a), FEE_GROWTH_SCALE) as u64,
+            Self::div_ceil((liquidity as u128).saturating_mul(b), FEE_GROWTH_SCALE) as u64,
+        )
+    }
+
+    fn div_ceil(numerator: u128, denominator: u128) -> u128 {
+        if numerator == 0 {
+            0
+        } else {
+            (numerator - 1) / denominator + 1
+        }
+    }
+
+    /// Add `fee` earned by `liquidity` units to the accumulator.
+    pub fn accrue(&mut self, liquidity: u64, fee_a: u64, fee_b: u64) {
+        if liquidity == 0 {
+            return;
+        }
+        self.token_a = self.token_a.saturating_add(
+            (fee_a as u128).saturating_mul(FEE_GROWTH_SCALE) / liquidity as u128,
+        );
+        self.token_b = self.token_b.saturating_add(
+            (fee_b as u128).saturating_mul(FEE_GROWTH_SCALE) / liquidity as u128,
+        );
+    }
+}
 
 /// Liquidity pool information
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct PoolInfo {
     /// Token A contract address
     pub token_a: String,
@@ -27,7 +89,7 @@ pub struct PoolInfo {
 }
 
 /// Liquidity position for a user
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct LiquidityPosition {
     /// User address
     pub user: Address,
@@ -38,7 +100,7 @@ pub struct LiquidityPosition {
 }
 
 /// Swap parameters
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct SwapParams {
     /// Input token contract address
     pub token_in: String,
@@ -68,7 +130,7 @@ pub struct SwapResult {
 }
 
 /// Add liquidity parameters
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct AddLiquidityParams {
     /// Token A contract address
     pub token_a: String,
@@ -102,7 +164,7 @@ pub struct AddLiquidityResult {
 }
 
 /// Remove liquidity parameters
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct RemoveLiquidityParams {
     /// Token A contract address
     pub token_a: String,
@@ -153,7 +215,7 @@ pub struct PoolStats {
 }
 
 /// Pool event types
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub enum PoolEvent {
     /// Liquidity added event
     LiquidityAdded(AddLiquidityEvent),
@@ -164,7 +226,7 @@ pub enum PoolEvent {
 }
 
 /// Liquidity added event
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct AddLiquidityEvent {
     /// Provider address
     pub provider: Address,
@@ -183,7 +245,7 @@ pub struct AddLiquidityEvent {
 }
 
 /// Liquidity removed event
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct RemoveLiquidityEvent {
     /// Provider address
     pub provider: Address,
@@ -202,7 +264,7 @@ pub struct RemoveLiquidityEvent {
 }
 
 /// Swap executed event
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct SwapEvent {
     /// Swapper address
     pub swapper: Address,
